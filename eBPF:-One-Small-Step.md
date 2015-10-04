@@ -45,9 +45,13 @@ _**eBPF has many features; a differentiator from other tracing tools is its maps
 eBPF maps are populated in-kernel by your custom eBPF program, and _**can be read from user-level code asynchronously**_. Maps have many uses, including:
 
 histograms: log, linear, or entirely custom.
+
 summary statistics: counts, average, min, max, etc.
+
 frequency counts: eg, event count by PID.
+
 latency: storing and retrieving timestamps by event, for measuring latency.
+
 The histogram that my bitehist program prints is stored as an array. More complex data can be stored in a key-value hash. Eg, bitesize:
 
 # ./bitesize 5 2
@@ -55,22 +59,36 @@ Tracing block device I/O... Interval 5 secs. Ctrl-C to end.
 
 Thu May 14 23:03:17 2015
 
-  PID: 583 UID: 0 CMD: cksum
+###  PID: 583 UID: 0 CMD: cksum
+
      kbytes          : count     distribution
+
        4 -> 7        : 37       |                                      |
+
        8 -> 15       : 7        |                                      |
+
       16 -> 31       : 5        |                                      |
+
       32 -> 63       : 3        |                                      |
+
       64 -> 127      : 1        |                                      |
+
      128 -> 255      : 2152     |************************************* |
 
-  PID: 582 UID: 0 CMD: dd
+
+###  PID: 582 UID: 0 CMD: dd
+
      kbytes          : count     distribution
+
        4 -> 7        : 70       |**                                    |
+
        8 -> 15       : 0        |                                      |
+
       16 -> 31       : 1        |                                      |
+
       32 -> 63       : 737      |************************************* |
-[...]
+
+
 This is storing a histogram by-PID. It shows that the cksum command was using 128 to 255 Kbyte disk I/O.
 
 #Show Me The Code!
@@ -81,12 +99,17 @@ The good news is that it's going to get easier, which I'll discuss in a moment. 
 
 The following declares a map of type array (BPF_MAP_TYPE_ARRAY), and specifies the size of the key, value, and number of elements. This stores the histogram (from bitehist_kern.c):
 
-struct bpf_map_def SEC("maps") hist_map = {
+###  struct bpf_map_def SEC("maps") hist_map = {
+
         .type = BPF_MAP_TYPE_ARRAY,
+
         .key_size = sizeof(u32),
+
         .value_size = sizeof(long),
+
         .max_entries = 64,
-};
+###  };
+
 The following populates the map. Yes, the kprobe interface is unstable. This should use tracepoints instead, when they are supported by eBPF (from bitehist_kern.c):
 
 /* kprobe is NOT a stable ABI
@@ -94,24 +117,35 @@ The following populates the map. Yes, the kprobe interface is unstable. This sho
  * Number of arguments and their positions can change, etc.
  * In such case this bpf+kprobe example will no longer be meaningful.
  */
-SEC("kprobe/blk_start_request")
-int bpf_prog1(struct pt_regs *ctx)
-{
-        long rq = ctx->di;
+
+      SEC("kprobe/blk_start_request")
+
+      int bpf_prog1(struct pt_regs *ctx)
+      {
+       
+       long rq = ctx->di;
+       
         struct request *req = (struct request *)ctx->di;
+
         long *value;
+
         u32 index = log2l(_(req->__data_len) / 1024);
 
         value = bpf_map_lookup_elem(&hist_map, &index);
+
         if (value)
                 __sync_fetch_and_add(value, 1);
 
 And this fetches the map data from user-level (from bitehist_user.c):
 
-static void print_log2_hist(int fd, const char *type)
-[...]
-        for (key = 0; key < MAX_INDEX; key++) {
+
+    static void print_log2_hist(int fd, const char *type)
+    [...]
+    
+    for (key = 0; key < MAX_INDEX; key++) {
+
                 bpf_lookup_elem(fd, &key, &value);
+
                 data[key] = value;
 
 The bitesize program uses a hash instead of an array (BPF_MAP_TYPE_HASH), where the key is a C struct containing both the process credentials and the kbyte index, and the value was the count.
